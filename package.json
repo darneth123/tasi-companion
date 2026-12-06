@@ -1,0 +1,69 @@
+{
+  "name": "tasi",
+  "version": "1.0.0",
+  "description": "Tasi — ИИ-компаньон для рабочего стола",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test:pcctl": "node scripts/pcctl-selftest.js",
+    "check": "node scripts/check.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "dist:win": "npm run fetch-models && electron-builder --win portable --x64",
+    "fetch-models": "node scripts/fetch-models.mjs",
+    "build:character": "node scripts/build-character.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.28.1",
+    "msedge-tts": "2.1.1",
+    "opusscript": "^0.0.8",
+    "prism-media": "^1.3.5",
+    "sherpa-onnx-node": "1.13.8"
+  },
+  "devDependencies": {
+    "@pixiv/three-vrm": "^3.6.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "author": "Tasi",
+  "build": {
+    "appId": "com.tasi.companion",
+    "productName": "Tasi",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-*/**"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Tasi-${version}-portable.exe"
+    }
+  }
+}

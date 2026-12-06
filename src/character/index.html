@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:" />
+  <title>Tasi</title>
+  <link rel="stylesheet" href="character.css" />
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <!-- Значок в углу или у края экрана (dock.js): маленькая чиби-девочка вместо модели, когда её утащили туда.
+       Части рисунка двигает CSS (character.css) по числам, которые dock.js ставит каждый кадр. -->
+  <div id="dock" class="dock" data-style="lilac">
+    <svg class="cb" viewBox="0 -4 100 104" aria-hidden="true">
+      <defs>
+        <radialGradient id="cbGlow"><stop offset="0" stop-color="#c9b8ff" stop-opacity="0.75" /><stop offset="1" stop-color="#9b82ff" stop-opacity="0" /></radialGradient>
+        <linearGradient id="cbHair" x1="0" y1="0" x2="0" y2="1"><stop class="cb-h1" offset="0" /><stop class="cb-h2" offset="1" /></linearGradient>
+        <linearGradient id="cbIris" x1="0" y1="0" x2="0" y2="1"><stop class="cb-i1" offset="0" /><stop class="cb-i2" offset="0.55" /><stop class="cb-i3" offset="1" /></linearGradient>
+        <clipPath id="cbEyeClip"><ellipse cx="0" cy="0" rx="5.4" ry="6.6" /></clipPath>
+      </defs>
+      <circle class="cb-glow" cx="50" cy="52" r="36" fill="url(#cbGlow)" />
+      <g class="dock-orb">
+        <!-- длинные волосы за спиной (вариант «Ночка») -->
+        <path class="cb-opt cb-long cb-hair-back" d="M21 54 C17 74 19 90 23 100 L77 100 C81 90 83 74 79 54 Z" />
+        <!-- тело -->
+        <rect x="46" y="68" width="8" height="10" rx="3" fill="#f7d9cd" />
+        <g class="cb-top-std">
+          <path class="cb-cloth" d="M31 100 C32 86 38 78 44 76 L56 76 C62 78 68 86 69 100 Z" />
+          <path class="cb-trim" d="M44 76 L50 82 L56 76" />
+          <path class="cb-ribbon" d="M50 82 L45 79 L45 85 Z M50 82 L55 79 L55 85 Z" />
+          <circle class="cb-knot" cx="50" cy="82" r="1.3" />
+        </g>
+        <!-- топ с открытыми плечами и чокер (вариант «Шино») -->
+        <g class="cb-opt cb-top-off">
+          <path d="M31 100 C32 86 38 78 44 76 L56 76 C62 78 68 86 69 100 Z" fill="#ffe9df" stroke="#eabfae" stroke-width="0.8" />
+          <path class="cb-cloth" d="M31.5 100 C31.5 93 33 88 36 85.5 C45 87.5 55 87.5 64 85.5 C67 88 68.5 93 68.5 100 Z" />
+          <path class="cb-trim" d="M36 85.5 C45 87.5 55 87.5 64 85.5" />
+          <path class="cb-trim" d="M50 87.2 L50 100" />
+        </g>
+        <g class="cb-hand cb-hand-l"><circle class="cb-palm" cx="35" cy="92" r="4.3" /></g>
+        <g class="cb-hand cb-hand-r"><circle class="cb-palm" cx="65" cy="92" r="4.3" /></g>
+        <!-- своя картинка (вариант «Своя картинка»): «молчит» и «говорит», качается как голова -->
+        <g class="cb-custom">
+          <image class="cb-pic cb-pic-idle" x="2" y="-2" width="96" height="102" preserveAspectRatio="xMidYMax meet" />
+          <image class="cb-pic cb-pic-talk" x="2" y="-2" width="96" height="102" preserveAspectRatio="xMidYMax meet" />
+        </g>
+        <!-- голова -->
+        <g class="cb-head">
+          <!-- хвостики (вариант «Снежка») -->
+          <g class="cb-opt cb-tails">
+            <path class="cb-tail cb-tail-l" d="M24 36 C9 40 4 60 10 84 C14 72 17 60 27 47 Z" fill="url(#cbHair)" />
+            <path class="cb-tail cb-tail-r" d="M76 36 C91 40 96 60 90 84 C86 72 83 60 73 47 Z" fill="url(#cbHair)" />
+            <circle class="cb-ribbon" cx="24" cy="38" r="2.6" />
+            <circle class="cb-ribbon" cx="76" cy="38" r="2.6" />
+          </g>
+          <!-- кошачьи ушки (вариант «Кошечка») -->
+          <g class="cb-opt cb-ears">
+            <g class="cb-ear cb-ear-l"><path d="M24 34 L26 8 L43 21 Z" fill="url(#cbHair)" /><path class="cb-ear-in" d="M28 29 L29 14 L38 22 Z" /></g>
+            <g class="cb-ear cb-ear-r"><path d="M76 34 L74 8 L57 21 Z" fill="url(#cbHair)" /><path class="cb-ear-in" d="M72 29 L71 14 L62 22 Z" /></g>
+          </g>
+          <path class="cb-hair-back" d="M50 14 C26 14 18 34 19 52 C19 66 23 76 28 80 L72 80 C77 76 81 66 81 52 C82 34 74 14 50 14 Z" />
+          <path class="cb-lock cb-lock-l" d="M24 40 C15 52 14 68 20 81 C24 71 27 58 30 46 Z" fill="url(#cbHair)" />
+          <path class="cb-lock cb-lock-r" d="M76 40 C85 52 86 68 80 81 C76 71 73 58 70 46 Z" fill="url(#cbHair)" />
+          <!-- чокер с бантиком под подбородком (вариант «Шино») -->
+          <g class="cb-opt cb-choker">
+            <rect x="44" y="70" width="12" height="9" fill="#f7d9cd" />
+            <rect class="cb-ribbon" x="43.5" y="75.2" width="13" height="2.8" rx="1.3" />
+            <path class="cb-ribbon" d="M50 76.6 L46.6 81.6 L48.8 81.2 Z M50 76.6 L53.4 81.6 L51.2 81.2 Z" />
+            <circle class="cb-knot" cx="50" cy="76.6" r="1.2" />
+          </g>
+          <ellipse cx="50" cy="53" rx="24" ry="22" fill="#ffe9df" />
+          <ellipse class="cb-blush" cx="35.5" cy="63" rx="4" ry="2" fill="#ff8fab" />
+          <ellipse class="cb-blush" cx="64.5" cy="63" rx="4" ry="2" fill="#ff8fab" />
+          <g transform="translate(40 55)">
+            <g class="cb-eye">
+              <ellipse rx="5.4" ry="6.6" fill="#fff" />
+              <g clip-path="url(#cbEyeClip)">
+                <g class="cb-iris">
+                  <ellipse rx="4.4" ry="5.6" fill="url(#cbIris)" />
+                  <ellipse class="cb-pupil" rx="2" ry="2.8" cy="0.4" />
+                  <circle cx="-1.6" cy="-2.4" r="1.6" fill="#fff" />
+                  <circle cx="1.7" cy="2" r="0.8" fill="#fff" />
+                </g>
+              </g>
+              <path class="cb-lash" d="M-6 -4.2 Q0 -8.8 6 -4.2" />
+            </g>
+          </g>
+          <g transform="translate(60 55)">
+            <g class="cb-eye">
+              <ellipse rx="5.4" ry="6.6" fill="#fff" />
+              <g clip-path="url(#cbEyeClip)">
+                <g class="cb-iris">
+                  <ellipse rx="4.4" ry="5.6" fill="url(#cbIris)" />
+                  <ellipse class="cb-pupil" rx="2" ry="2.8" cy="0.4" />
+                  <circle cx="-1.6" cy="-2.4" r="1.6" fill="#fff" />
+                  <circle cx="1.7" cy="2" r="0.8" fill="#fff" />
+                </g>
+              </g>
+              <path class="cb-lash" d="M-6 -4.2 Q0 -8.8 6 -4.2" />
+            </g>
+          </g>
+          <path class="cb-shut" d="M34.5 56 Q40 59.5 45.5 56 M54.5 56 Q60 59.5 65.5 56" />
+          <path class="cb-hap" d="M34.5 57.5 Q40 51.5 45.5 57.5 M54.5 57.5 Q60 51.5 65.5 57.5" />
+          <circle cx="50" cy="60.6" r="0.5" fill="#e3a294" />
+          <path class="cb-mouth" d="M47 65 Q50 66 53 65 Q50 67.1 47 65 Z" />
+          <path d="M25 47 C24 28 36 18 50 18 C64 18 76 28 75 47 C72 41 69 37 66 35 C65 41 62 44 58 45 C59 40 58 36 56 33 C53 39 47 42 42 43 C44 39 44 36 43 34 C39 39 34 42 29 44 C30 40 31 37 32 35 C29 38 27 42 25 47 Z" fill="url(#cbHair)" />
+          <path d="M37 24 Q50 18 62 23" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="2.4" stroke-linecap="round" />
+          <path class="cb-ahoge" d="M50 18.5 C47 10 54 5 59 8.5 C54 9 51.5 12 52.5 18.5 Z" fill="url(#cbHair)" />
+          <!-- шапочка с кошачьими ушками и брошкой (вариант «Шино») -->
+          <g class="cb-opt cb-hat">
+            <path class="cb-hat-main" d="M27 21 L25 1.5 L40.5 12.5 Z M73 21 L75 1.5 L59.5 12.5 Z" />
+            <path class="cb-hat-in" d="M29.5 17 L28.5 6.5 L37 13 Z M70.5 17 L71.5 6.5 L63 13 Z" />
+            <path class="cb-hat-main" d="M21 38 C18 18 32 7 50 7 C68 7 82 18 79 38 C71 32 61 29.5 50 29.5 C39 29.5 29 32 21 38 Z" />
+            <path class="cb-hat-band" d="M21 38 C29 32 39 29.5 50 29.5 C61 29.5 71 32 79 38 C78.6 35 78 33 77 31 C69 27 60 25.5 50 25.5 C40 25.5 31 27 23 31 C22 33 21.4 35 21 38 Z" />
+            <path d="M33 15 Q42 10.5 52 11" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round" />
+            <path class="cb-hat-pin" d="M65 20.5 C63 17.8 66.4 16.2 67.4 18.6 C68.4 16.2 71.8 17.8 69.8 20.5 L67.4 23.2 Z" />
+          </g>
+          <!-- большой бант на макушке (вариант «Солнышко») -->
+          <g class="cb-opt cb-bow">
+            <path class="cb-ribbon" d="M63 21 C55 11 48 15 53 23 Z M63 21 C71 11 78 15 73 23 Z" />
+            <circle class="cb-knot" cx="63" cy="21" r="2.4" />
+          </g>
+          <path class="cb-brow cb-brow-l" d="M35 46.5 Q39.5 44.5 44 46" />
+          <path class="cb-brow cb-brow-r" d="M56 46 Q60.5 44.5 65 46.5" />
+          <g class="cb-clip"><path class="cb-spark" d="M0 -5 0.9 -0.9 5 0 0.9 0.9 0 5 -0.9 0.9 -5 0 -0.9 -0.9Z" /></g>
+          <path class="cb-mad" d="M71 36 Q73 38 75 36 M77 38 Q75 40 77 42 M75 44 Q73 42 71 44 M69 42 Q71 40 69 38" />
+        </g>
+      </g>
+      <text class="dock-z" x="84" y="16">z</text>
+      <text class="cb-note" x="18" y="28">♪</text>
+    </svg>
+  </div>
+  <script type="module" src="character.js"></script>
+</body>
+</html>

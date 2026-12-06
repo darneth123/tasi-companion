@@ -1,0 +1,241 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+body.grab canvas { cursor: grab; }
+body.dragging canvas { cursor: grabbing; }
+
+/* Значок в углу или у края экрана (dock.js): маленькая чиби-девочка вместо модели.
+   Числа (--s, --ex, --blink, --tilt…) ставит dock.js каждый кадр; единицы px здесь — единицы рисунка SVG. */
+.dock { display: none; position: fixed; inset: 0; }
+body.docked canvas { display: none; }
+body.docked .dock,
+body.dragout .dock { display: block; }
+body.dragout .dock { opacity: 0; } /* её уже вытаскивают: чиби только держит захват мыши */
+.cb { display: block; width: 100%; height: 100%; overflow: visible; }
+.cb * { transform-box: view-box; }
+.dock-orb {
+  cursor: grab;
+  transform-origin: 50px 100px;
+  transform: translate(var(--jx, 0px), var(--jy, 0px)) rotate(var(--lean, 0deg)) scale(var(--s, 1));
+}
+body.dragging .dock-orb { cursor: grabbing; }
+.cb-glow {
+  pointer-events: none;
+  opacity: var(--ring, 0);
+  transform-origin: 50px 52px;
+  transform: scale(var(--rs, 1));
+}
+.cb-head {
+  transform-origin: 50px 76px;
+  transform: translate(var(--hx, 0px), var(--hy, 0px)) rotate(var(--tilt, 0deg));
+}
+.cb-lock-l { transform-origin: 27px 42px; transform: rotate(var(--sw, 0deg)); }
+.cb-lock-r { transform-origin: 73px 42px; transform: rotate(var(--sw, 0deg)); }
+.cb-ahoge { transform-origin: 51px 18.5px; transform: rotate(var(--ah, 0deg)); }
+.cb-hand-l { transform: translateY(var(--hl, 0px)); }
+.cb-hand-r { transform-origin: 65px 92px; transform: translateY(var(--hr, 0px)) rotate(var(--hw, 0deg)); }
+/* Открытые глаза: моргают (--blink), удивлённо больше (--eyeS); во сне и глазами-дужками спрятаны. */
+.cb-eye {
+  transform-box: fill-box;
+  transform-origin: 50% 55%;
+  transform: scale(var(--eyeS, 1)) scaleY(var(--blink, 1));
+  opacity: calc(1 - max(var(--hap, 0), var(--shut, 0)));
+}
+.cb-iris { transform: translate(var(--ex, 0px), var(--ey, 0px)); }
+.cb-shut,
+.cb-hap { fill: none; stroke: #2a1a55; stroke-width: 1.7; stroke-linecap: round; }
+.cb-shut { opacity: var(--shut, 0); }
+.cb-hap { opacity: calc(var(--hap, 0) * (1 - var(--shut, 0))); }
+.cb-blush { opacity: var(--blush, 0.3); }
+.cb-mouth { fill: #8a3346; stroke: #8a3346; stroke-width: 0.6; stroke-linejoin: round; }
+.cb-brow { fill: none; stroke: #3d2894; stroke-width: 1.3; stroke-linecap: round; }
+.cb-brow-l { transform-box: fill-box; transform-origin: center; transform: translateY(var(--by, 0px)) rotate(var(--bt, 0deg)); }
+.cb-brow-r { transform-box: fill-box; transform-origin: center; transform: translateY(var(--by, 0px)) rotate(var(--bt2, 0deg)); }
+.cb-spark {
+  fill: #fff;
+  stroke: #c8b6ff;
+  stroke-width: 0.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: rotate(var(--sr, 0deg)) scale(var(--ss, 1));
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9));
+}
+.cb-mad { fill: none; stroke: #ff4d6d; stroke-width: 1.4; stroke-linecap: round; opacity: var(--mad, 0); }
+.dock-z,
+.cb-note {
+  font: 700 13px/1 'Segoe UI', system-ui, sans-serif;
+  fill: #c2b2ff;
+  paint-order: stroke;
+  stroke: rgba(80, 40, 200, 0.45);
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+.dock-z { opacity: var(--zo, 0); transform: translateY(var(--zy, 0px)); }
+.cb-note { opacity: var(--mo, 0); transform: translateY(var(--my, 0px)); }
+
+/* Варианты чиби (настройка chibiStyle, атрибут data-style на #dock): цвета волос, глаз, одежды и свои детали. */
+.dock {
+  --hair-a: #8366ec;
+  --hair-b: #5a3fc8;
+  --hair-back: #4f37b4;
+  --brow: #3d2894;
+  --lash: #2a1a55;
+  --iris-a: #2b1c74;
+  --iris-b: #5c3fd0;
+  --iris-c: #b69dff;
+  --pupil: #1f1450;
+  --cloth: #f6f2ff;
+  --trim: #b9a6ff;
+  --ribbon: #8f6bff;
+  --knot: #6f4ee0;
+  --ear-in: #ffc4d2;
+}
+.dock[data-style='night'] {
+  --hair-a: #434b7e;
+  --hair-b: #22274a;
+  --hair-back: #1a1e38;
+  --brow: #1a1c33;
+  --lash: #141526;
+  --iris-a: #5a0f2e;
+  --iris-b: #b3264f;
+  --iris-c: #ff8aa5;
+  --pupil: #2a0614;
+  --cloth: #353b66;
+  --trim: #e9ecff;
+  --ribbon: #d8324f;
+  --knot: #a3203a;
+}
+.dock[data-style='snow'] {
+  --hair-a: #ffffff;
+  --hair-b: #cfd8ee;
+  --hair-back: #b3bfdf;
+  --brow: #8b97b8;
+  --lash: #3b4660;
+  --iris-a: #0f5f7a;
+  --iris-b: #2bb3d6;
+  --iris-c: #a8f0ff;
+  --pupil: #083344;
+  --cloth: #eaf6ff;
+  --trim: #7cc8e8;
+  --ribbon: #4aa8dd;
+  --knot: #2b86bd;
+}
+.dock[data-style='neko'] {
+  --hair-a: #f6b38a;
+  --hair-b: #e0875a;
+  --hair-back: #c96d43;
+  --brow: #9b4f2e;
+  --lash: #5a2b12;
+  --iris-a: #6b3a00;
+  --iris-b: #d48a12;
+  --iris-c: #ffe08a;
+  --pupil: #3b1d00;
+  --cloth: #fff4ec;
+  --trim: #f3a98b;
+  --ribbon: #ff7aa0;
+  --knot: #e0507c;
+}
+.dock[data-style='sunny'] {
+  --hair-a: #ffe38a;
+  --hair-b: #f2b844;
+  --hair-back: #d9982a;
+  --brow: #b07a1c;
+  --lash: #5a3310;
+  --iris-a: #7a2e00;
+  --iris-b: #e0661a;
+  --iris-c: #ffc07a;
+  --pupil: #3d1400;
+  --cloth: #ffffff;
+  --trim: #ff9d7a;
+  --ribbon: #ff4f5e;
+  --knot: #d63545;
+}
+.cb-h1 { stop-color: var(--hair-a); }
+.cb-h2 { stop-color: var(--hair-b); }
+.cb-i1 { stop-color: var(--iris-a); }
+.cb-i2 { stop-color: var(--iris-b); }
+.cb-i3 { stop-color: var(--iris-c); }
+.cb-hair-back { fill: var(--hair-back); }
+.cb-pupil { fill: var(--pupil); }
+.cb-lash { fill: none; stroke: var(--lash); stroke-width: 1.8; stroke-linecap: round; }
+.cb-shut,
+.cb-hap { stroke: var(--lash); }
+.cb-brow { stroke: var(--brow); }
+.cb-cloth { fill: var(--cloth); stroke: var(--trim); stroke-width: 1.2; }
+.cb-trim { fill: none; stroke: var(--trim); stroke-width: 1.2; stroke-linejoin: round; }
+.cb-ribbon { fill: var(--ribbon); }
+.cb-knot { fill: var(--knot); }
+.cb-ear-in { fill: var(--ear-in); }
+/* Свои детали варианта: длинные волосы, хвостики, ушки, бант. */
+.cb-opt { display: none; }
+.dock[data-style='night'] .cb-long,
+.dock[data-style='snow'] .cb-tails,
+.dock[data-style='neko'] .cb-ears,
+.dock[data-style='sunny'] .cb-bow { display: inline; }
+.dock[data-style='snow'] .cb-lock { display: none; } /* вместо боковых прядей — хвостики */
+.cb-tail-l { transform-origin: 24px 38px; transform: rotate(var(--sw, 0deg)); }
+.cb-tail-r { transform-origin: 76px 38px; transform: rotate(var(--sw, 0deg)); }
+.cb-ear-l { transform-origin: 30px 30px; transform: rotate(var(--earl, 0deg)); }
+.cb-ear-r { transform-origin: 70px 30px; transform: rotate(var(--earr, 0deg)); }
+/* Заколка-звёздочка: у кошечки там ушко, у «Солнышка» — бант, поэтому сдвигаем. */
+.cb-clip { transform: translate(70px, 31px); }
+.dock[data-style='neko'] .cb-clip { transform: translate(73px, 40px); }
+.dock[data-style='sunny'] .cb-clip { transform: translate(32px, 30px); }
+/* Своя картинка: вместо нарисованной чиби — картинки «молчит» / «говорит» (как у PNGTuber). */
+.cb-custom { display: none; }
+.dock[data-style='custom'] .cb-custom { display: inline; }
+.dock[data-style='custom'] .dock-orb > :not(.cb-custom) { display: none; }
+.cb-custom {
+  transform-origin: 50px 100px;
+  transform: translate(var(--hx, 0px), var(--hy, 0px)) rotate(calc(var(--tilt, 0deg) * 0.6));
+}
+.cb-pic-talk { opacity: var(--talk, 0); }
+.cb-pic-idle { opacity: calc(1 - var(--talk, 0)); }
+/* Картинки «говорит» нет: та же картинка чуть подпрыгивает в такт голосу (через --s и --hy). */
+.dock[data-talkpic='0'] .cb-pic-talk { display: none; }
+.dock[data-talkpic='0'] .cb-pic-idle { opacity: 1; }
+/* Ладони: обычно кожа, у «Шино» — тёмно-синие перчатки. */
+.dock { --palm: #ffe9df; --palm-line: #eabfae; }
+.cb-palm { fill: var(--palm); stroke: var(--palm-line); stroke-width: 0.8; }
+/* «Шино» — по модели персонажа Шино (models/shino.vrm, CC0): тёмно-синие волосы, голубая шапочка с ушками
+   и красной брошкой, тёмные глаза, красный чокер, красный топ с открытыми плечами, синие перчатки. */
+.dock[data-style='shino'] {
+  --hair-a: #2f43b8;
+  --hair-b: #1b2470;
+  --hair-back: #161d5c;
+  --brow: #141a4a;
+  --lash: #0c0f2e;
+  --iris-a: #07091f;
+  --iris-b: #1e2658;
+  --iris-c: #5566a8;
+  --pupil: #03040f;
+  --cloth: #cc3138;
+  --trim: #f39a98;
+  --ribbon: #d42a33;
+  --knot: #a81c24;
+  --palm: #263a8e;
+  --palm-line: #18245e;
+  --hat: #6f93e6;
+  --hat-dark: #5577cf;
+  --hat-in: #4d6cc4;
+}
+.cb-hat-main { fill: var(--hat, #6f93e6); }
+.cb-hat-band { fill: var(--hat-dark, #5577cf); }
+.cb-hat-in { fill: var(--hat-in, #4d6cc4); }
+.cb-hat-pin { fill: #e3343d; stroke: #9e1c22; stroke-width: 0.5; }
+.dock[data-style='shino'] .cb-choker,
+.dock[data-style='shino'] .cb-hat,
+.dock[data-style='shino'] .cb-top-off { display: inline; }
+.dock[data-style='shino'] .cb-top-std,
+.dock[data-style='shino'] .cb-ahoge { display: none; }
+.dock[data-style='shino'] .cb-clip { transform: translate(31px, 21px); }
