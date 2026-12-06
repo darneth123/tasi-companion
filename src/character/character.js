@@ -782,7 +782,11 @@ let bodyAt = 0;
 function reportBody(now, dragging, onGround) {
   if (now - bodyAt < 400) return;
   bodyAt = now;
-  const state = { act: act.name, lying: lying(), perch: Boolean(perch), petting: pet.active, dragging, air: !onGround && !dragging, height: H };
+  // Где голова (в окне, с шагом 8 px, чтобы не слать на каждый кадр): над ней — облачко с репликой.
+  const state = {
+    act: act.name, lying: lying(), perch: Boolean(perch), petting: pet.active, dragging, air: !onGround && !dragging, height: H,
+    headX: Math.round(headSpot.x / 8) * 8, headY: Math.round((headSpot.y - headSpot.r) / 8) * 8, w: W,
+  };
   const key = JSON.stringify(state);
   if (key === bodySent) return;
   bodySent = key;
@@ -1119,7 +1123,8 @@ let press = null; // { sx, sy, offX, offY, at, dragging }
 const dragTrail = [];
 const headSpot = { x: 0, y: 0, r: 0 }; // голова в координатах окна
 // charge — сколько секунд подряд её гладят. Сначала жмурится и тянется к руке, через ~1,5 с — сердечки.
-const pet = { charge: 0, warm: 0, lastX: 0, movedAt: 0, active: false, total: 0, endedAt: -1e9 };
+const pet = { charge: 0, warm: 0, lastX: 0, movedAt: 0, active: false, total: 0, endedAt: -1e9, told: false };
+const PET_LONG = 4; // секунд поглаживания (после PET_FULL): отзывается, не дожидаясь, пока перестанут
 const PET_WARM = 0.3; // секунд поглаживания до первой реакции
 const PET_FULL = 1.5; // секунд до сердечек
 
@@ -1399,6 +1404,7 @@ function click() {
     clicks = [];
     surprisedUntil = now + 900;
     gesture('bonk');
+    tell('bonk');
     return;
   }
   if (act.name === 'sleep') tell('woke');
@@ -1875,6 +1881,7 @@ function update(dt, now) {
   if (!pet.active && pet.charge >= PET_FULL && !dragging) {
     pet.active = true;
     pet.total = 0;
+    pet.told = false;
     if (seated() && act.name === 'sleep') {
       start('sit', Infinity);
       tell('woke');
@@ -1887,6 +1894,10 @@ function update(dt, now) {
     pet.endedAt = now;
   }
   if (pet.active) pet.total += dt;
+  if (pet.active && !pet.told && pet.total >= PET_LONG) {
+    pet.told = true;
+    tell('petlong', { sec: pet.total });
+  }
   const petted = now - pet.endedAt < 2500; // смущается ещё пару секунд после
   if (pet.active && act.name === 'walk') start('idle', 4);
 

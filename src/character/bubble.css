@@ -1,0 +1,46 @@
+/* Облачко с репликой над головой персонажа (src/character/bubble.js). */
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+/* Ширина как у самого широкого окна (W в bubble.js): облачко меряется одинаково, даже если окно
+   ещё узкое после короткой реплики — иначе длинный текст переносился бы по слову в строке. */
+body {
+  width: 300px;
+}
+.bubble {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 292px;
+  margin: 2px 4px 12px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(120, 90, 160, 0.35);
+  box-shadow: 0 2px 6px rgba(40, 20, 60, 0.18);
+  color: #2b2233;
+  font: 14px/1.35 'Segoe UI', system-ui, sans-serif;
+  position: relative;
+  word-wrap: break-word;
+  opacity: 0;
+  transform: translateY(4px) scale(0.97);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.bubble.on {
+  opacity: 1;
+  transform: none;
+}
+/* хвостик к голове */
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-bottom: 0;
+  border-top-color: rgba(255, 255, 255, 0.96);
+}

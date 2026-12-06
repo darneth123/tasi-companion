@@ -183,6 +183,8 @@
           </div>
           <p class="hint" id="chibiInfo"></p>
         </div>
+        <label class="row switch character-opt" title="Гладишь, подбрасываешь, тыкаешь — она коротко отзывается словами и голосом"><span>Отзываться на касания</span><input type="checkbox" name="touchTalk" /></label>
+        <label class="row switch character-opt" title="Когда чат закрыт, её реплика видна облачком над головой"><span>Облачко с репликой</span><input type="checkbox" name="characterBubble" /></label>
         <label class="row switch character-opt"><span>Гулять по экрану</span><input type="checkbox" name="characterWalk" /></label>
         <label class="row switch character-opt" title="Изредка берёт значок с рабочего стола, играет с ним и кладёт на то же место (только Windows)"><span>Играть со значками</span><input type="checkbox" name="deskPlay" /></label>
         <label class="row switch character-opt" title="Сидит на верхнем краю активного окна и едет вместе с ним, прячется, когда игра или видео во весь экран (только Windows)"><span>Залезать на окна</span><input type="checkbox" name="characterWindows" /></label>
@@ -245,6 +247,12 @@
           </label>
           <select id="fishVoiceSelect"></select>
           <button type="button" class="link" id="fishFindBtn"><svg><use href="#i-refresh"/></svg>Найти голоса</button>
+          <label title="Обе бесплатные. Смеётся, вздыхает и шепчет в обеих">Модель Fish Audio
+            <select name="fishModel">
+              <option value="s2.1-pro-free">S2.1 Pro (бесплатная)</option>
+              <option value="s3-pro-free">S3 Pro (бесплатная, новее)</option>
+            </select>
+          </label>
         </div>
         <label><span class="label-line">Скорость речи <span class="value"><span id="rateValue">1.0</span>×</span></span>
           <input type="range" name="speechRate" min="0.5" max="2" step="0.1" />

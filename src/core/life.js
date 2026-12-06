@@ -53,6 +53,11 @@ function fresh(now, rnd = Math.random) {
     hurt: 0, // обида 0…1, проходит часа за два
     needs: { bored: 0.2, curious: 0.2, social: 0.3, alone: 0 },
     tastes: TASTES.map((row) => pick(row, rnd)),
+    bond: 0.05, // привязанность к нему 0…1: растёт от разговоров и ласки, медленно (см. heard, touched)
+    since: now, // когда познакомились
+    lastPetAt: 0,
+    lastRoughAt: 0,
+    rough: 0, // сколько раз недавно швыряли (0…), проходит за несколько минут
     asked: {}, // напоминание о факте → день, когда уже спросила
     lastUserAt: 0,
     lastWantAt: 0,
@@ -64,6 +69,16 @@ function fresh(now, rnd = Math.random) {
 // «в 13:00», «в 13.30», «в 13 часов», «в 13» (час 7–23, но не «в 9 классе»).
 const TIME =
   /(?<!\d)([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d)|(?<!\p{L})в\s+(7|8|9|1\d|2[0-3])(?![\d.,:])(?!\s*(?:класс|лет|год|раз|минут|сек|%|кг|км|мес|недел|дн))/iu;
+
+// Насколько он ей близок: это меняет тон, а не характер.
+function bondLine(bond, since, now) {
+  const days = since ? Math.floor((now - since) / 86400000) : 0;
+  const known = days >= 2 ? `Вы знакомы уже ${days} дн. ` : '';
+  if (bond < 0.15) return known + 'Вы ещё только привыкаете друг к другу: ты к нему присматриваешься.';
+  if (bond < 0.4) return known + 'Вы уже приятели: тебе с ним легко, у вас есть общие шутки и темы.';
+  if (bond < 0.7) return known + 'Вы близки: ты к нему привязалась, скучаешь, когда его нет, и радуешься, когда он рядом.';
+  return known + 'Он тебе очень дорог: ты к нему сильно привязалась, хоть и показываешь это в своём характере.';
+}
 
 class Life {
   constructor({ file = null, now = Date.now, rnd = Math.random } = {}) {
@@ -77,7 +92,11 @@ class Life {
   load() {
     try {
       const raw = this.file && JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (raw && raw.v === 1) return { ...fresh(this.now(), this.rnd), ...raw, needs: { ...fresh(0).needs, ...raw.needs } };
+      if (raw && raw.v === 1) {
+        // Старый файл без привязанности: они уже общались, так что не с нуля.
+        const known = raw.bond == null ? { bond: raw.lastUserAt ? 0.25 : 0.05, since: raw.lastUserAt || this.now() } : {};
+        return { ...fresh(this.now(), this.rnd), ...raw, ...known, needs: { ...fresh(0).needs, ...raw.needs } };
+      }
     } catch {}
     return fresh(this.now(), this.rnd);
   }
@@ -115,6 +134,7 @@ class Life {
     const base = 0.1 + this.energy() * 0.25 - s.hurt * 0.4;
     s.mood = clamp(base + (s.mood - base) * Math.exp(-dt / 60), -1, 1);
     s.hurt = clamp(s.hurt - dt / 120);
+    s.rough = Math.max(0, (s.rough || 0) * Math.exp(-dt / 4));
     return this;
   }
 
@@ -125,13 +145,38 @@ class Life {
     s.needs.social = 0.05;
     s.needs.bored = clamp(s.needs.bored - 0.4);
     s.needs.alone = clamp(s.needs.alone + 0.05);
+    s.bond = clamp((s.bond ?? 0.05) + 0.002);
     if (PRAISE.test(text)) {
       s.mood = clamp(s.mood + 0.3, -1, 1);
       s.hurt = clamp(s.hurt - 0.3);
+      s.bond = clamp(s.bond + 0.005);
     }
     if (SCOLD.test(text)) {
       s.mood = clamp(s.mood - 0.35, -1, 1);
       s.hurt = clamp(s.hurt + 0.5);
+      s.bond = clamp(s.bond - 0.01);
+    }
+  }
+
+  // Её потрогали мышкой (src/core/touch.js получает те же события). Ласка греет, а если швырять
+  // раз за разом — голова кружится и становится обидно (но немного: это всё-таки игра).
+  touched(kind, extra = {}) {
+    const s = this.state;
+    const now = this.now();
+    if (kind === 'pet' || kind === 'petlong') {
+      const k = Math.min(1, (Number(extra.sec) || 0) / 4 + 0.3);
+      s.mood = clamp(s.mood + 0.15 * k, -1, 1);
+      s.hurt = clamp(s.hurt - 0.2 * k);
+      s.needs.social = clamp(s.needs.social - 0.15 * k);
+      s.bond = clamp((s.bond ?? 0.05) + 0.006 * k);
+      s.lastPetAt = now;
+    } else if (kind === 'thrown' || kind === 'bonk') {
+      s.rough = (s.rough || 0) + 1;
+      s.lastRoughAt = now;
+      if (s.rough > 3) s.hurt = clamp(s.hurt + 0.06);
+      s.mood = clamp(s.mood + (s.rough > 3 ? -0.05 : 0.03), -1, 1); // пара бросков — весело, много — уже нет
+    } else if (kind === 'picked' || kind === 'dropped') {
+      s.needs.bored = clamp(s.needs.bored - 0.1);
     }
   }
 
@@ -240,10 +285,14 @@ class Life {
     if (n.bored > 0.6) feel.push('тебе скучновато');
     if (n.social > 0.6) feel.push('ты соскучилась по разговору');
     if (n.alone > 0.6) feel.push('тебе хочется немного тишины');
+    const now = this.now();
+    if (s.lastPetAt && now - s.lastPetAt < 15 * 60000) feel.push('тебя недавно гладили, и тебе до сих пор тепло и приятно');
+    if (s.lastRoughAt && now - s.lastRoughAt < 10 * 60000 && (s.rough || 0) > 2) feel.push('тебя недавно швыряли мышкой, голова ещё немного кружится');
     return (
       `Твоё состояние (это твоя внутренняя жизнь, проявляй её естественно и ненавязчиво, не докладывай о ней): ` +
       `сейчас ${partOfDay(hour)}, ${feel.join(', ')}. ` +
-      `Твои собственные вкусы и привычки, держись их и не выдумывай противоположное: ${s.tastes.join('; ')}.`
+      `Твои собственные вкусы и привычки, держись их и не выдумывай противоположное: ${s.tastes.join('; ')}. ` +
+      bondLine(s.bond ?? 0.05, s.since, now)
     );
   }
 
@@ -263,4 +312,4 @@ class Life {
   }
 }
 
-module.exports = { Life, energyAt, PRAISE, SCOLD, TASTES };
+module.exports = { Life, energyAt, bondLine, PRAISE, SCOLD, TASTES };

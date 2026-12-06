@@ -75,6 +75,9 @@ const DEFAULTS = {
   innerLife: true, // своё настроение и желания: сама решает, чего хочет (src/core/life.js)
   deskPlay: true, // иногда играет со значками рабочего стола и кладёт их на место (src/pc/desk.js)
   characterWindows: true, // залезает на активное окно, прячется в полноэкранных играх и видео
+  touchTalk: true, // отзывается словами на касания мышкой: гладят, подбрасывают, тыкают (src/core/touch.js)
+  characterBubble: true, // облачко с её репликой над головой, когда чат закрыт (src/character/bubble.js)
+  fishModel: 's2.1-pro-free', // бесплатная модель Fish Audio: s2.1-pro-free | s3-pro-free
   githubAlerts: false, // звук и фраза, когда на GitHub появился новый PR (Клод закончил работу) или PR влили
   characterHeight: 400, // высота окна персонажа в пикселях (200–720)
   characterDock: '', // свернулась в значок: угол tl | tr | bl | br или край l | r | t | b; пусто — в полный рост (src/character/corner.js)
@@ -169,6 +172,7 @@ function load() {
   s.characterHeight = Math.round(Math.min(720, Math.max(200, Number(s.characterHeight) || DEFAULTS.characterHeight)));
   if (!['', 'tl', 'tr', 'bl', 'br', 'l', 'r', 't', 'b'].includes(s.characterDock)) s.characterDock = '';
   if (!CHIBI_IDS.includes(s.chibiStyle)) s.chibiStyle = 'lilac';
+  if (!['s2.1-pro-free', 's3-pro-free'].includes(s.fishModel)) s.fishModel = DEFAULTS.fishModel;
   if (!Number.isFinite(s.chibiCustomAt) || s.chibiCustomAt < 0) s.chibiCustomAt = 0;
   const dp = s.characterDockPoint;
   if (!Array.isArray(dp) || dp.length !== 2 || !dp.every(Number.isFinite)) s.characterDockPoint = [];

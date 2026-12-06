@@ -41,7 +41,18 @@ function availableVoices() {
 // Fish Audio: самый живой голос, нужен интернет и бесплатный ключ с fish.audio.
 // Бесплатная модель s2.1-pro-free; голос выбирается из их библиотеки по id (reference_id).
 const FISH = { id: 'fish', name: 'Fish Audio (живой, нужен интернет и ключ)', model: 's2.1-pro-free' };
+// Бесплатные модели Fish Audio (настройка fishModel). s3-pro-free — новее, «тот же S3 Pro бесплатно в разумных
+// пределах» (docs.fish.audio). Обе понимают теги [laughing], [sighing]… и не читают их вслух (проверка 6 декабря 2026).
+const FISH_MODELS = ['s2.1-pro-free', 's3-pro-free'];
+const fishModel = (opts) => (FISH_MODELS.includes(opts?.fishModel) ? opts.fishModel : FISH.model);
+// Выразительность (по умолчанию у Fish 0,7): выше — живее интонация, ниже — ровнее и предсказуемее.
+const FISH_TEMPERATURE = 0.85;
 let fishDownUntil = 0;
+
+// Теги голоса Fish Audio «[laughing]», «[soft tone]» (src/talk/chat.js, VOICE_CUES). Другие голоса прочли бы их вслух.
+const CUE_TAG = /\[(?:[a-z]+(?: [a-z]+){0,3})\]/g;
+const stripCues = (text) => String(text).replace(CUE_TAG, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+const hasWords = (text) => /[\p{L}\p{N}]/u.test(text);
 
 async function fishFetch(url, init) {
   try {
@@ -51,14 +62,16 @@ async function fishFetch(url, init) {
   }
 }
 
-async function fishSpeak(text, rate, { fishKey, fishVoice, lang }) {
+async function fishSpeak(text, rate, opts) {
+  const { fishKey, fishVoice, lang } = opts;
   if (!fishKey) throw new Error('не задан ключ Fish Audio');
   const res = await fishFetch('https://api.fish.audio/v1/tts', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${fishKey}`, model: FISH.model, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${fishKey}`, model: fishModel(opts), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text,
       ...(fishVoice ? { reference_id: fishVoice } : {}),
+      temperature: FISH_TEMPERATURE,
       format: 'mp3',
       mp3_bitrate: 64,
       latency: 'balanced',
@@ -158,7 +171,8 @@ function getEngine(id) {
 const CACHE_MAX = 40;
 const CACHE_TEXT = 120; // длиннее фразы почти не повторяются
 const cache = new Map();
-const cacheKey = (text, voiceId, rate, opts) => `${voiceId}|${rate}|${voiceId === FISH.id ? `${opts.fishVoice || ''}|${opts.lang || ''}` : ''}|${text}`;
+// Модель Fish тоже в ключе: иначе после смены модели в настройках звучала бы старая запись той же фразы.
+const cacheKey = (text, voiceId, rate, opts) => `${voiceId}|${rate}|${voiceId === FISH.id ? `${opts.fishVoice || ''}|${opts.lang || ''}|${fishModel(opts)}` : ''}|${text}`;
 function cacheGet(key) {
   const v = cache.get(key);
   if (v) (cache.delete(key), cache.set(key, v)); // свежее — в конец
@@ -195,10 +209,11 @@ async function stream(text, voiceId, rate, opts, onChunk, signal) {
     if (!opts.fishKey) throw new Error('не задан ключ Fish Audio');
     const res = await fishFetch('https://api.fish.audio/v1/tts', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${opts.fishKey}`, model: FISH.model, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${opts.fishKey}`, model: fishModel(opts), 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
         ...(opts.fishVoice ? { reference_id: opts.fishVoice } : {}),
+        temperature: FISH_TEMPERATURE,
         format: 'pcm',
         sample_rate: FISH_RATE,
         latency: 'balanced',
@@ -249,6 +264,7 @@ async function stream(text, voiceId, rate, opts, onChunk, signal) {
     if (sent) return { streamed: true, warning: 'Fish Audio оборвал фразу на середине.' };
     // Ничего не пришло — дальше как обычно: Светлана (Поліна), потом свой голос, с подсказкой почему.
     if (Date.now() >= fishDownUntil) fishDownUntil = Date.now() + 60000;
+    if (!hasWords(stripCues(text))) return { streamed: true }; // был только смешок или вздох — запасному голосу нечего сказать
     const backup = opts.lang === 'uk' ? ONLINE_UK : ONLINE;
     const res = await synthesizeNow(text, backup.id, rate, opts);
     return { ...res, warning: `${err.message || err}. Пока говорю ${res.mp3 ? onlineName(backup) : localName(backup.fallback)}.` };
@@ -287,6 +303,9 @@ async function synthesizeNow(text, voiceId, rate = 1, opts = {}) {
       voiceId = backup.id;
     }
   }
+  // Дальше голоса без тегов: «[laughing]» они прочли бы вслух.
+  text = stripCues(text);
+  if (!hasWords(text)) return { samples: new Float32Array(0), sampleRate: 24000, warning };
   const online = onlineById(voiceId);
   if (online) {
     try {
@@ -320,4 +339,4 @@ function warmUp(voiceId) {
   }
 }
 
-module.exports = { synthesize, stream, availableVoices, warmUp, fishVoices, FISH_ID: FISH.id };
+module.exports = { synthesize, stream, availableVoices, warmUp, fishVoices, stripCues, fishModel, FISH_MODELS, FISH_ID: FISH.id };
