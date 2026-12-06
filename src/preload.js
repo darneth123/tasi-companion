@@ -7,7 +7,9 @@ contextBridge.exposeInMainWorld('tasi', {
   stop: () => ipcRenderer.invoke('chat:stop'),
   interrupt: (spoken, drop) => ipcRenderer.invoke('chat:interrupt', spoken, drop),
   proactive: (streak, kind) => ipcRenderer.invoke('chat:proactive', streak, kind),
-  onWatchMoment: (cb) => ipcRenderer.on('watch:moment', (_e, kind) => cb(['music', 'break', 'jealous'].includes(kind) ? kind : 'watch')),
+  onWatchMoment: (cb) => ipcRenderer.on('watch:moment', (_e, kind) => cb(['music', 'break', 'jealous', 'touch'].includes(kind) ? kind : 'watch')),
+  // Смех, вздох, интонация в этом месте ответа: тег голоса Fish Audio ('laughing', 'soft tone'…).
+  onCue: (cb) => ipcRenderer.on('chat:cue', (_e, tag) => cb(String(tag || ''))),
   lifeSummary: () => ipcRenderer.invoke('life:summary'),
   onLifeUrge: (cb) => ipcRenderer.on('life:urge', (_e, kind) => cb(kind)),
   reset: () => ipcRenderer.invoke('chat:reset'),

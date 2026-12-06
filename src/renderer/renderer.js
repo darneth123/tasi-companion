@@ -86,6 +86,35 @@ const ttsTap = audioCtx.createAnalyser();
 ttsTap.fftSize = 2048; // ~43 мс звука при 48 кГц — больше, чем шаг микрофона (32 мс)
 ttsBus.connect(ttsTap);
 
+// Теги голоса Fish Audio (src/talk/chat.js, VOICE_CUES): смех, вздох, шёпот, интонация.
+const CUE_LIST = ['chuckling', 'laughing', 'sighing', 'whispering', 'soft tone', 'happy', 'excited', 'sad', 'embarrassed', 'surprised', 'gasping', 'yawning'];
+const CUE_RE = new RegExp(`\\[(${CUE_LIST.join('|')})\\]`, 'g');
+const stripCues = (t) => String(t).replace(CUE_RE, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+const cuesIn = (t) => [...String(t).matchAll(CUE_RE)].map((m) => m[1]);
+const CUE_FACE = { chuckling: 'happy', laughing: 'happy', happy: 'happy', excited: 'happy', sad: 'sad', sighing: 'sad', surprised: 'surprised', gasping: 'surprised' };
+const cueEmotion = (cues) => cues.map((c) => CUE_FACE[c]).find(Boolean) || '';
+// Сколько знаков копить для Fish Audio после первой фразы (см. tts.push).
+const GROUP_CHARS = 220;
+
+// Режет текст на предложения для озвучки: [готовые предложения, остаток]. Многоточие посреди фразы
+// («ну… не знаю») — запинка, а не конец предложения: там не режем, иначе голос начинает фразу заново.
+function splitSentences(text) {
+  const out = [];
+  const re = /[.!?…\n]+["»)]?\s+/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    const punct = m[0].replace(/["»)\s]+$/, '');
+    const pause = /^(?:…|\.{2,})+$/.test(punct);
+    const next = text[re.lastIndex];
+    if (pause && next === undefined) break; // ещё неясно, продолжится ли фраза
+    if (pause && /[a-zа-яёіїєґ]/.test(next)) continue;
+    out.push(text.slice(last, re.lastIndex));
+    last = re.lastIndex;
+  }
+  return [out, text.slice(last)];
+}
+
 const tts = {
   queue: [], // фразы в порядке произнесения: { text, audio: Promise<AudioBuffer|null>, owner }
   pending: '',
@@ -123,16 +152,12 @@ const tts = {
   // Принимает текст по кускам и озвучивает целыми предложениями, не дожидаясь конца ответа.
   feed(delta, force = false, owner = null) {
     if (!settings?.autoSpeak && !force) return;
+    if (this.group && this.groupOwner !== owner) this.flushGroup();
     this.pending += delta;
     this.pendingOwner = owner;
-    const re = /[^.!?…\n]*[.!?…\n]+["»)]?\s+/g;
-    let m;
-    let last = 0;
-    while ((m = re.exec(this.pending))) {
-      this.enqueue(m[0], owner);
-      last = re.lastIndex;
-    }
-    this.pending = this.pending.slice(last);
+    const [parts, rest] = splitSentences(this.pending);
+    for (const p of parts) this.push(p, owner);
+    this.pending = rest;
     // Самое начало ответа, а первое предложение длинное: не ждём его конца, озвучиваем часть до запятой.
     // Так первый звук раньше, а интонация на запятой почти не страдает.
     if (!this.speaking && !this.held && !this.queue.length && this.pending.length > 70) {
@@ -146,25 +171,63 @@ const tts = {
   },
 
   flush() {
-    if (this.pending.trim()) this.enqueue(this.pending, this.pendingOwner);
+    if (this.pending.trim()) this.push(this.pending, this.pendingOwner);
     this.pending = '';
+    this.flushGroup();
+  },
+
+  // Fish Audio держит интонацию только внутри одного запроса: каждое предложение отдельно звучит
+  // как диктор, читающий по строчке. Поэтому первое предложение — сразу (быстрый старт), а следующие,
+  // пока звучит предыдущее, копим и отдаём вместе (flushGroup: набралось, ответ кончился или
+  // предыдущая фраза уже целиком пришла и скоро кончится).
+  group: '',
+  groupOwner: null,
+  push(text, owner) {
+    const busy = Boolean(this.current || this.queue.length);
+    if (busy && this.neuralId(stripCues(text) || 'а') === 'fish') {
+      if (this.group && this.groupOwner !== owner) this.flushGroup();
+      this.group += text;
+      this.groupOwner = owner;
+      if (this.group.length >= GROUP_CHARS) this.flushGroup();
+      return;
+    }
+    this.flushGroup();
+    this.enqueue(text, owner);
+  },
+
+  flushGroup() {
+    if (!this.group) return;
+    const g = this.group;
+    this.group = '';
+    this.enqueue(g, this.groupOwner);
+  },
+
+  // Эмоция лица на фразу: по тегу голоса, если он есть, иначе по словам.
+  emotionFor(text) {
+    const item = this.current?.item;
+    return item && item.text === text && item.emotion ? item.emotion : emotionOf(text);
   },
 
   enqueue(text, owner = null) {
     // Вслух не читаем разметку, метки движений, эмодзи и случайные иероглифы (запасные модели
     // иногда вставляют корейские или китайские буквы посреди слова: голос на них ломается).
-    const t = text
+    const tagged = text
       .replace(/\(\([^()]{0,40}\)\)/g, ' ')
       .replace(/[*_#`>~|]+/g, '')
       .replace(/[\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]+/g, '')
       .replace(/\p{Extended_Pictographic}\uFE0F?/gu, ' ')
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
-    if (!/[\p{L}\p{N}]/u.test(t)) return;
-    const id = this.neuralId(t);
+    // Теги голоса «[laughing]» понимает только Fish Audio. В тексте фразы (для перебивания и губ) их нет.
+    const t = stripCues(tagged);
+    const cues = cuesIn(tagged);
+    const id = this.neuralId(t || 'а');
+    const fish = id === 'fish';
+    // Смешок или вздох без слов имеет смысл только для живого голоса.
+    if (!/[\p{L}\p{N}]/u.test(t) && !(fish && cues.length)) return;
     // Синтез следующей фразы начинается сразу, пока звучит текущая. Fish Audio — потоком.
-    const audio = !id ? null : id === 'fish' ? this.stream(t, id) : this.synth(t, id);
-    this.queue.push({ text: t, audio, owner });
+    const audio = !id ? null : fish ? this.stream(tagged, id) : this.synth(t, id);
+    this.queue.push({ text: t, audio, owner, emotion: cueEmotion(cues) });
     if (!this.speaking && !this.held) this.next();
   },
 
@@ -202,6 +265,7 @@ const tts = {
       if (msg.warning) setStatus(msg.warning);
       st.failed = !st.got;
       st.done = true;
+      this.flushGroup();
     }
     st.listener?.();
   },
@@ -230,6 +294,7 @@ const tts = {
     if (this.current) this.said.push({ owner: this.current.item.owner, text: this.current.item.text });
     this.current = null;
     if (this.held) return;
+    if (!this.queue.length) this.flushGroup(); // ответ ещё пишется, а сказать уже нечего: копленое — сейчас
     const item = this.queue.shift();
     if (!item) {
       this.speaking = false;
@@ -281,7 +346,7 @@ const tts = {
         at = start + buf.duration;
         playing++;
         this.sources.add(src);
-        const track = { ...window.lipsync.lipTrack(buf), delay, emotion: first ? emotionOf(text) : '' };
+        const track = { ...window.lipsync.lipTrack(buf), delay, emotion: first ? this.emotionFor(text) : '' };
         first = false;
         setTimeout(() => gen === this.generation && window.tasi.character.say(track), Math.max(0, (start - audioCtx.currentTime) * 1000));
         src.onended = () => {
@@ -300,7 +365,7 @@ const tts = {
     if (audioCtx.state === 'suspended') audioCtx.resume();
     // Дорожку губ сдвигаем на задержку звуковой карты, чтобы рот двигался ровно со звуком.
     const delay = (audioCtx.baseLatency || 0) + (audioCtx.outputLatency || 0);
-    window.tasi.character.say({ ...window.lipsync.lipTrack(buf), delay, emotion: emotionOf(text) });
+    window.tasi.character.say({ ...window.lipsync.lipTrack(buf), delay, emotion: this.emotionFor(text) });
     const src = audioCtx.createBufferSource();
     src.buffer = buf;
     src.connect(ttsBus);
@@ -328,7 +393,7 @@ const tts = {
       if (gen === this.generation) this.next();
     };
     this.utterance = u; // держим ссылку: иначе Chromium может потерять onend
-    window.tasi.character.say({ fake: true, emotion: emotionOf(text) }); // пока голос не назвал слово, рот просто шевелится
+    window.tasi.character.say({ fake: true, emotion: this.emotionFor(text) }); // пока голос не назвал слово, рот просто шевелится
     const cur = this.current;
     if (cur) Object.assign(cur, { kind: 'system', chars: 0 });
     // Системный голос сообщает начало каждого слова: губы складываются по буквам этого слова.
@@ -371,6 +436,8 @@ const tts = {
     this.synths.clear();
     this.queue = [];
     this.pending = '';
+    this.group = '';
+    this.groupOwner = null;
     this.said = [];
     this.current = null;
     this.held = false;
@@ -483,6 +550,11 @@ window.tasi.onDelta((delta) => {
   log.scrollTop = log.scrollHeight;
   // Проверяем и autoSpeak: если выключили озвучку посреди ответа, остаток не читаем.
   if (speakReply && settings.autoSpeak) tts.feed(delta, true, replyOwner);
+});
+// Смех, вздох или интонация в этом месте ответа ((смешок) → [chuckling]): только для голоса, на экране не видно.
+window.tasi.onCue?.((tag) => {
+  if (!currentBotEl || !currentBotEl.isConnected || replyCut || !CUE_LIST.includes(tag)) return;
+  if (speakReply && settings.autoSpeak) tts.feed(` [${tag}] `, true, replyOwner);
 });
 
 // Компаньон ищет в интернете: строка «Ищу: …» над ответом, потом — ссылки-источники.
@@ -2217,6 +2289,8 @@ function fillForms() {
   field(personaPage, 'initiative').value = settings.initiative;
   field(personaPage, 'characterEnabled').checked = settings.characterEnabled !== false;
   field(personaPage, 'characterWalk').checked = settings.characterWalk !== false;
+  field(personaPage, 'touchTalk').checked = settings.touchTalk !== false;
+  field(personaPage, 'characterBubble').checked = settings.characterBubble !== false;
   field(personaPage, 'deskPlay').checked = settings.deskPlay !== false;
   field(personaPage, 'innerLife').checked = settings.innerLife !== false;
   showLife();
@@ -2249,6 +2323,7 @@ function fillForms() {
   field(voicePage, 'lang').value = settings.lang || 'ru';
   syncVoicePage();
   if (!$('fishVoiceSelect').options.length) setFishOptions([]);
+  field(voicePage, 'fishModel').value = settings.fishModel === 's3-pro-free' ? 's3-pro-free' : 's2.1-pro-free';
   field(aiPage, 'provider').value = settings.provider;
   aiPage.dataset.provider = settings.provider;
   setModelOptions(nvidiaModelList, settings.nvidiaModel);
@@ -2312,6 +2387,9 @@ $('personaPreset').addEventListener('change', (e) => {
 field(personaPage, 'swearing').addEventListener('change', (e) => saveSettings({ swearing: e.target.checked }));
 field(personaPage, 'characterEnabled').addEventListener('change', (e) => saveSettings({ characterEnabled: e.target.checked }));
 field(personaPage, 'characterWalk').addEventListener('change', (e) => saveSettings({ characterWalk: e.target.checked }));
+field(personaPage, 'touchTalk').addEventListener('change', (e) => saveSettings({ touchTalk: e.target.checked }));
+field(personaPage, 'characterBubble').addEventListener('change', (e) => saveSettings({ characterBubble: e.target.checked }));
+field(voicePage, 'fishModel').addEventListener('change', (e) => saveSettings({ fishModel: e.target.value }));
 field(personaPage, 'deskPlay').addEventListener('change', (e) => saveSettings({ deskPlay: e.target.checked }));
 field(personaPage, 'innerLife').addEventListener('change', (e) => saveSettings({ innerLife: e.target.checked }).then(showLife));
 // Как она себя чувствует сейчас (src/core/life.js) — строка под переключателем.
@@ -3028,12 +3106,13 @@ const initiative = {
     let finish;
     this.done = new Promise((r) => (finish = r));
     try {
-      const text = await window.tasi.proactive(this.streak, noticing ? 'notice' : undefined);
+      const said = await window.tasi.proactive(this.streak, noticing ? 'notice' : undefined);
+      const text = said?.text || null;
       // Пока ждали ответ, могли включить тихий режим — тогда молчим.
       if (text && settings.mode !== 'quiet') {
         replyEls.proactive = addMessage('bot proactive', text);
         if (settings.autoSpeak) {
-          tts.feed(text + ' ', true, 'proactive');
+          tts.feed((said.speech || text) + ' ', true, 'proactive');
           tts.flush();
         }
         this.streak++;
@@ -3059,6 +3138,8 @@ setInterval(() => initiative.tick(), 15000);
 
 // Смотрим вместе (src/senses/together.js): главный процесс решил, что в фильме подходящий момент.
 // Говорим тем же путём, что и «заговорить первой», но только если сейчас ничего другого не идёт.
+// touch — её только что потрогали мышкой (src/core/touch.js): короткий живой отклик.
+const MOMENT_KINDS = ['music', 'break', 'jealous', 'touch'];
 window.tasi.onWatchMoment(async (kind) => {
   if (initiative.running || !settings.ready || settings.mode === 'quiet') return;
   if (busy || mic.active || mic.starting || mic.transcribing || listen.speech || listen.transcribing || tts.speaking || tts.held || barge.state !== 'idle' || input.value.trim()) return;
@@ -3067,11 +3148,12 @@ window.tasi.onWatchMoment(async (kind) => {
   let finish;
   initiative.done = new Promise((r) => (finish = r));
   try {
-    const text = await window.tasi.proactive(0, ['music', 'break', 'jealous'].includes(kind) ? kind : 'watch');
+    const said = await window.tasi.proactive(0, MOMENT_KINDS.includes(kind) ? kind : 'watch');
+    const text = said?.text || null;
     if (text && settings.mode !== 'quiet') {
       replyEls.proactive = addMessage('bot proactive', text);
       if (settings.autoSpeak) {
-        tts.feed(text + ' ', true, 'proactive');
+        tts.feed((said.speech || text) + ' ', true, 'proactive');
         tts.flush();
       }
       listen.replied(); // можно ответить ей голосом без имени

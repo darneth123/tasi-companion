@@ -50,6 +50,7 @@ const EVENT_TEXT = {
   slept: () => 'ты заснула',
   woke: () => 'ты проснулась',
   clicked: () => 'на тебя кликнули',
+  bonk: () => 'по тебе быстро щёлкнули несколько раз подряд, и ты схватилась за голову',
   startled: () => 'ты вздрогнула: мышь вдруг резко дёрнулась',
   resized: (e) => `тебя сделали ${e.bigger ? 'больше' : 'меньше'}`,
   hidden: () => 'ты спряталась, потому что игра или видео было во весь экран',
@@ -501,7 +502,11 @@ function init(h) {
   ipcMain.on('char:open', () => hooks.showChat());
   ipcMain.on('char:body', (_e, m) => {
     if (m?.state && typeof m.state === 'object') body = m.state;
-    if (m?.event && EVENT_TEXT[m.event.kind]) bodyEvent(m.event.kind, { sec: Number(m.event.sec) || 0, bigger: Boolean(m.event.bigger) });
+    const kind = typeof m?.event?.kind === 'string' ? m.event.kind : '';
+    const extra = { sec: Math.min(600, Math.max(0, Number(m?.event?.sec) || 0)), bigger: Boolean(m?.event?.bigger) };
+    if (EVENT_TEXT[kind]) bodyEvent(kind, extra);
+    // Прикосновения — живой отклик (src/core/touch.js через main.js).
+    if (kind) hooks.onTouch?.(kind, extra);
     // Клик по ней во время предупреждения «сейчас закрою вкладку» — отмена (src/pc/focus.js).
     if (m?.event?.kind === 'clicked') hooks.onClicked?.();
   });
@@ -528,4 +533,12 @@ async function selfShot() {
   return Promise.race([shot, new Promise((r) => setTimeout(() => r(null), 20000))]).catch(() => null);
 }
 
-module.exports = { selfShot, init, apply, show, hide, isVisible, send, bodyNote, handled, stopWatching: () => winwatch.stop(), placeOf };
+// Где её окно и голова сейчас (для облачка с репликой) и что с телом.
+function bodyState() {
+  return body || {};
+}
+function windowBounds() {
+  return win && !win.isDestroyed() && win.isVisible() ? win.getBounds() : null;
+}
+
+module.exports = { selfShot, init, apply, show, hide, isVisible, send, bodyNote, handled, bodyState, windowBounds, dockedAt: () => docked, stopWatching: () => winwatch.stop(), placeOf };

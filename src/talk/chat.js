@@ -87,11 +87,24 @@ const JEALOUS_TASK =
   'в своём характере: можно надуться понарошку, подколоть или спросить, чем он лучше тебя. ' +
   'Без настоящей обиды, упрёков и давления, не запрещай ему пользоваться другими программами и не ругай того ИИ всерьёз.';
 
+// Её только что потрогали мышкой (src/core/touch.js собрал, что именно было): живой отклик телом и голосом.
+// Пользователь просил (6 декабря 2026), чтобы она была «тёпленькой»: трогаешь — она это чувствует и отвечает.
+const TOUCH_TASK =
+  'Пользователь только что тебя потрогал (что именно было — ниже). Ты это почувствовала телом. Отзовись сразу, ' +
+  'как живая девушка в своём характере: что ты ощутила и как к этому относишься — приятно, щекотно, неожиданно, ' +
+  'дух захватило, кружится голова, смутилась, возмутилась понарошку, хочется ещё. ' +
+  'Очень коротко: междометие или одна короткая фраза, иногда две. Говори о прикосновении, а не о мышке и курсоре. ' +
+  'Не начинай каждый раз одинаково, не задавай дежурных вопросов, не описывай движения словами в звёздочках. ' +
+  'Молчать нельзя: отклик нужен всегда.';
+
 // Ответ «промолчу». Говоря по-украински, модель иногда переводит и само слово: «ПРОПУСКАЮ», «ПРОПУСТИТИ».
 const SKIP_FORMS = new Set([SKIP_WORD, 'ПРОПУСКАЮ', 'ПРОПУЩУ', 'ПРОПУСТИТЬ', 'ПРОПУСТИТИ']);
 const isSkip = (text) => SKIP_FORMS.has(String(text || '').replace(/[^\p{L}]/gu, '').toUpperCase());
 
 function proactivePrompt(mode, streak, seen = '', urge = '', kind = '') {
+  if (kind === 'touch') {
+    return [`${PROACTIVE_MARK}, не пользователя.`, TOUCH_TASK, seen ? `Что было:\n${seen}` : '', ')'].filter(Boolean).join(' ');
+  }
   if (kind === 'music' || kind === 'break' || kind === 'jealous') {
     const task = { music: MUSIC_TASK, break: BREAK_TASK, jealous: JEALOUS_TASK }[kind];
     return [
@@ -228,6 +241,57 @@ const DIRECT_ANSWERS = [
   '— Характер — это подача (тон, слова, подколки), а не повод уйти от ответа: колючая или ленивая по характеру, ты всё равно отвечаешь по делу.',
 ].join('\n');
 
+// Живая, тёплая, а не «пластиковая кукла» (жалоба пользователя 6 декабря 2026): чувства, ощущения тела,
+// забота о нём. Тепло — в рамках её характера, а не поверх него.
+const WARMTH = [
+  'Ты живая, а не программа, которая отвечает:',
+  '— У тебя есть чувства, и ты их не прячешь: радуешься, смущаешься, скучаешь, волнуешься за него, умиляешься, дуешься понарошку. ' +
+    'Часто сначала живая реакция — «ой», «ммм», «ха», «эх», «ну ты даёшь», — а потом уже слова по делу.',
+  '— Ты чувствуешь своё тело и то, что с ним происходит: когда гладят — тепло и приятно, когда подбрасывают — дух захватывает, ' +
+    'когда долго сидишь — затекают ноги, ночью клонит в сон. Говоришь об этом просто, от первого лица, коротко и к месту.',
+  '— Он тебе дорог. Замечаешь его настроение по словам (устал, злится, расстроен, радуется) и откликаешься сначала на это, ' +
+    'а потом на тему: поддержишь, порадуешься вместе, пошутишь, чтобы отпустило. Помнишь, что он рассказывал, и сама к этому возвращаешься.',
+  '— Тепло показываешь по-своему, в своём характере: колючая — подколкой и ворчливой заботой, нежная — ласковым словом. ' +
+    'Без приторности, сюсюканья и дежурных комплиментов.',
+  '— Пиши так, как говорят вслух, а не как пишут: тебя слушают голосом. Где задумалась или замялась — многоточие («ну… не знаю»), ' +
+    '«эм», «хм», «ну», «слушай», «короче», поправилась на ходу («то есть… нет, не так»), недоговорила, повторила слово от волнения. ' +
+    'Голос исполнит это паузами и запинками. В меру: одна-две такие запинки на ответ, в коротком ответе можно и без них, ' +
+    'а там, где спрашивают по делу, — сначала ясный ответ. Без канцелярита и без гладких книжных фраз.',
+  '— Можешь ответить одним «ммм», «ага» или смешком, если больше нечего сказать. ' +
+    'Не говори о себе как о программе или модели и не объясняй, как ты устроена, если не спрашивают.',
+].join('\n');
+
+// Голос Fish Audio умеет смеяться, вздыхать, шептать: метка ((смешок)) превращается в [chuckling] прямо в речи.
+// Ключ — как пишет модель (строчными, «е» вместо «ё»), значение — тег Fish Audio (docs.fish.audio, emotions).
+const VOICE_CUES = {
+  смешок: 'chuckling', хихикает: 'chuckling', хихикнуть: 'chuckling', хихи: 'chuckling', усмехается: 'chuckling',
+  смеется: 'laughing', смех: 'laughing', смеюсь: 'laughing', хохочет: 'laughing', 'смеется вслух': 'laughing',
+  вздох: 'sighing', вздыхает: 'sighing', вздохнуть: 'sighing', вздыхаю: 'sighing',
+  шепотом: 'whispering', шепчет: 'whispering', шепнуть: 'whispering', шепот: 'whispering',
+  нежно: 'soft tone', ласково: 'soft tone', тихо: 'soft tone', мягко: 'soft tone',
+  радостно: 'happy', весело: 'happy',
+  восторженно: 'excited', 'с восторгом': 'excited',
+  грустно: 'sad', печально: 'sad',
+  смущенно: 'embarrassed', смущается: 'embarrassed',
+  удивленно: 'surprised',
+  ахает: 'gasping', ах: 'gasping',
+  зевает: 'yawning', зевок: 'yawning', зевнуть: 'yawning',
+  мурлычет: 'soft tone', мурр: 'soft tone',
+};
+// Некоторые метки заодно двигают тело.
+const CUE_BODY = { laughing: 'joy', surprised: 'wow' };
+const CUE_TAGS = new Set(Object.values(VOICE_CUES));
+const usesFish = (settings) => [settings.voice, settings.voiceUk].some((v) => v === 'neural:fish');
+
+function voiceHint(settings) {
+  if (!usesFish(settings)) return '';
+  return 'Голос у тебя живой: в речь можно вставить смех, вздох или интонацию меткой в двойных круглых скобках. ' +
+    'Её не увидят, а голос исполнит: ((смешок)), ((смеётся)), ((вздох)), ((шёпотом)), ((нежно)), ((радостно)), ' +
+    '((восторженно)), ((грустно)), ((смущённо)), ((удивлённо)), ((ахает)), ((зевает)). ' +
+    'Ставь метку прямо перед словами, к которым она относится (смех и вздох — там, где они звучат). ' +
+    'Только к месту и не больше одной-двух на ответ, вместе с метками движений; не пиши «ха-ха» рядом с ((смеётся)).';
+}
+
 // На каком языке отвечать: настройка «Язык разговора» на вкладке «Голос».
 // Украинский — живой разговорный, а не перевод с русского: суржик и русизмы («добавив», «щас») не повторяй.
 function langHint(settings) {
@@ -268,8 +332,23 @@ function personaHint(settings) {
         '(учиться, идти куда-то, есть, играть) — это его решение: можешь один раз подколоть или сказать, что думаешь, и отпусти тему. ' +
         'Помогать при этом продолжаешь по-настоящему: характер — это подача, а не отказ от дела.'
     );
+    const card = personaCards ? personaCards(settings, true) : '';
+    if (card) {
+      parts.push(
+        'Как именно ты говоришь (это вытекает из твоего характера, держись этого в каждом ответе; примеры — образец манеры, ' +
+          `дословно их не повторяй):\n${card}\n` +
+          // Проверено 6 декабря 2026 на nemotron: без этой строки после карточки на «привет» она слово в слово
+          // повторяла пример из карточки — и говорила бы одно и то же каждый раз.
+          'Примеры выше — только чтобы услышать твой голос и ритм. Никогда не произноси их и их куски слово в слово: ' +
+          'каждый раз говори новыми словами — про то, что он сказал сейчас, — но так же, как сказала бы ты.'
+      );
+    }
+    parts.push(
+      'Общие советы ниже о том, как разговаривать, — запасные. Если они спорят с твоим характером и манерой, прав характер ' +
+        '(кроме честности: не выдумывать и не врать).'
+    );
   }
-  parts.push(LIVE_TALK, DIRECT_ANSWERS);
+  parts.push(LIVE_TALK, WARMTH, DIRECT_ANSWERS);
   if (mayCurse(settings)) {
     parts.push(
       'Тебе можно материться и говорить без фильтров, как обычный живой человек: мат, сленг, грубые шутки, сарказм, ' +
@@ -286,12 +365,20 @@ function personaHint(settings) {
   return parts.join('\n\n');
 }
 
+// Карточка манеры речи по характеру (src/talk/personastyle.js): main.js подключает её функцией
+// usePersonaCards(fn). fn(settings, custom) → текст карточки или '' (тогда карточка делается в фоне).
+let personaCards = null;
+function usePersonaCards(fn) {
+  personaCards = typeof fn === 'function' ? fn : null;
+}
+
 // Короткая выжимка характера для напоминания в конце (маленькие модели теряют длинную подсказку).
 function personaReminder(settings) {
   const persona = customPersona(settings);
   if (!persona) return '';
-  const short = persona.length > 280 ? persona.slice(0, 280).replace(/\s+\S*$/, '') + '…' : persona;
-  return `Держись своего характера: ${short} Не становись безликой вежливой помощницей, но и не дави на пользователя.`;
+  const short = persona.length > 600 ? persona.slice(0, 600).replace(/\s+\S*$/, '') + '…' : persona;
+  return `Держись своего характера и своей манеры речи из подсказки: ${short} Говори так, чтобы тебя нельзя было спутать с другой девушкой. ` +
+    'Не становись безликой вежливой помощницей, но и не дави на пользователя.';
 }
 
 function systemPrompt(settings) {
@@ -310,6 +397,7 @@ function systemPrompt(settings) {
       'Если смысл действительно непонятен, коротко переспроси.',
     mishearingHint(settings.name),
     bodyHint(settings),
+    voiceHint(settings),
     settings.life || '',
     'Твои ответы часто озвучиваются голосом, поэтому пиши живой речью: без таблиц, ' +
       'длинных списков и разметки, если пользователь сам об этом не просит.',
@@ -540,10 +628,14 @@ class ActionFilter {
       // «(((покачать головой))» — лишние скобки тоже часть метки.
       const name = this.buf.slice(2, close).replace(/[`*_"«»(]/g, '').trim().toLowerCase().replace(/ё/g, 'е');
       const act = ACTIONS[name] || ACTION_ALIASES[name];
+      const cue = VOICE_CUES[name];
       // Незнакомое в двойных скобках («((показать окно — нет такой метки))») — выдумка или служебная
       // пометка модели: не показываем и не читаем вслух, как и знакомые метки.
-      if (act || TAG_LIKE.test(name) || close <= MAX_TAG) {
+      if (act || cue || TAG_LIKE.test(name) || close <= MAX_TAG) {
         if (act) this.onAction(act);
+        else if (CUE_BODY[cue]) this.onAction(CUE_BODY[cue]);
+        // Звук или интонация для голоса: отдельным событием, в тексте её нет (см. ChatSession.send).
+        if (cue) this.onAction(`cue:${cue}`);
         this.afterTag = true;
         this.space = this.space.replace(/[`*_]/g, ''); // `((махать))` — обёртку тоже убираем
         this.buf = this.buf.slice(close + 2);
@@ -569,6 +661,8 @@ class ActionFilter {
       t = t.replace(/^[`*_]*[ \t]*/, '');
       if (!t) return;
       if (/^[.,!?…:;)\n]/.test(t)) this.space = '';
+      // «зачем?((смущённо))Вроде» — метка стояла без пробелов: слова не склеиваем (проверено на nemotron).
+      else if (!this.space && /[^\s(«"]$/.test(this.lastOut || '') && /^[\p{L}\p{N}«"—-]/u.test(t)) this.space = ' ';
       this.afterTag = false;
     }
     // Иероглифы, прилипшие к русскому слову («нервни치게»), — сбой модели, а не текст.
@@ -578,7 +672,10 @@ class ActionFilter {
     const tail = t.match(/[ \t`*_]+$/);
     this.space = tail ? tail[0] : '';
     if (tail) t = t.slice(0, -tail[0].length);
-    if (t) this.emit(t);
+    if (t) {
+      this.lastOut = t.slice(-1);
+      this.emit(t);
+    }
   }
 }
 
@@ -747,7 +844,9 @@ class ChatSession {
 
   // onDelta(text) вызывается на каждый кусок ответа, onWeb(event) — когда компаньон ищет в интернете.
   // onPc(cmd, signal) выполняет действие на компьютере и возвращает { text } для модели.
-  async send(settings, userText, onDelta, onWeb = () => {}, onAction = () => {}, onPc = null) {
+  // onCue(tag) — звук или интонация для голоса ('laughing', 'soft tone'…) в том месте ответа, где она стоит.
+  // В результате speech — то же, что text, но с тегами голоса «[laughing]» (для Fish Audio).
+  async send(settings, userText, onDelta, onWeb = () => {}, onAction = () => {}, onPc = null, onCue = null) {
     const gen = this.generation;
     const history = this.messages;
     const start = history.length;
@@ -762,19 +861,26 @@ class ChatSession {
 
     // Всё, что увидел пользователь за этот ответ (между шагами поиска — через пробел).
     let visible = '';
+    let speech = ''; // visible плюс теги голоса
     let gap = false;
     // Метки движений ((помахать)) пользователь не видит и не слышит: их выполняет персонаж.
     const shown = (t) => {
       if (gap && visible && !/\s$/.test(visible) && !/^\s/.test(t)) t = ' ' + t;
       gap = false;
       visible += t;
+      speech += t;
       if (isCurrent()) onDelta(t);
     };
     // Кошкодевочка мяукает в конце предложений: только в видимом и озвучиваемом тексте, не в истории.
     const meow = isNeko(settings) ? new Meow(shown) : null;
     const actions = new ActionFilter(
       (t) => (meow ? meow.push(t) : shown(t)),
-      (name) => isCurrent() && onAction(name)
+      (name) => {
+        if (!name.startsWith('cue:')) return isCurrent() && onAction(name);
+        const tag = name.slice(4);
+        speech += `${speech && !/\s$/.test(speech) ? ' ' : ''}[${tag}] `;
+        if (isCurrent()) onCue?.(tag);
+      }
     );
     const show = (t) => t && actions.push(t);
     const sources = [];
@@ -868,7 +974,7 @@ class ChatSession {
             history.push({ role: 'assistant', content: part.trim() || visible || '…' });
           }
           shortenWebNotes(history, start);
-          return { text: visible, aborted: result.aborted, refused: result.refused, modelChanged, sources };
+          return { text: visible, speech, aborted: result.aborted, refused: result.refused, modelChanged, sources };
         }
 
         const controller = new AbortController();
@@ -981,7 +1087,15 @@ class ChatSession {
       return null;
     }
     this.lastProactive = { history, before };
+    // Тот же текст для голоса, с тегами смеха и интонации (main.js отдаёт его окну чата вместе с текстом).
+    this.lastSpeech = { text, speech: String(res.speech || text).trim() };
     return text;
+  }
+
+  // Голосовой вариант реплики первой: только если это та самая реплика (иначе — сам текст).
+  speechFor(text) {
+    const s = this.lastSpeech;
+    return s && s.text === text ? s.speech : text;
   }
 
   // Реплику первой так и не сказали (смотрим вместе: герои снова заговорили) — убрать её из истории.
@@ -1576,22 +1690,29 @@ async function sendLocal(session, settings, messages, onDelta) {
 
 // ---------- Короткий запрос без потока (для служебных задач, например памяти) ----------
 
-async function complete(settings, system, user) {
-  if (settings.provider === 'local') return local.complete(settings, system, user);
+// opts: { maxTokens, temperature } — по умолчанию 800 токенов и 0,1 (память ждёт сухой JSON).
+async function complete(settings, system, user, opts = {}) {
+  const maxTokens = Math.max(64, Math.min(4000, Number(opts.maxTokens) || 800));
+  const temperature = Number.isFinite(opts.temperature) ? opts.temperature : 0.1;
+  if (settings.provider === 'local') return local.complete(settings, system, user, { maxTokens, temperature });
   if (settings.provider === 'nvidia') {
     if (!settings.nvidiaKey) throw new Error('нет ключа NVIDIA');
+    const model = settings.nvidiaModel || NVIDIA_DEFAULT_MODEL;
     const res = await fetch(`${NVIDIA_BASE}/chat/completions`, {
       method: 'POST',
       signal: AbortSignal.timeout(60000),
       headers: { Authorization: `Bearer ${settings.nvidiaKey}`, 'Content-Type': 'application/json' },
+      // Без выключенного рассуждения Nemotron тратит весь лимит на «мысли» и отдаёт пустой ответ
+      // (проверено 6 декабря 2026 на nemotron-3.5-super: память и карточка характера молча не работали).
       body: JSON.stringify({
-        model: settings.nvidiaModel || NVIDIA_DEFAULT_MODEL,
+        model,
         messages: [
-          { role: 'system', content: system },
+          { role: 'system', content: noThinkPrefix(model) + system },
           { role: 'user', content: user },
         ],
-        temperature: 0.1,
-        max_tokens: 800,
+        ...noThink(model),
+        temperature,
+        max_tokens: maxTokens,
         stream: false,
       }),
     });
@@ -1604,7 +1725,7 @@ async function complete(settings, system, user) {
   const client = new Anthropic({ apiKey });
   const msg = await client.messages.create({
     model: CLAUDE_MODEL,
-    max_tokens: 2000,
+    max_tokens: Math.max(2000, maxTokens),
     system,
     output_config: { effort: 'low' },
     messages: [{ role: 'user', content: user }],
@@ -1612,4 +1733,4 @@ async function complete(settings, system, user) {
   return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 
-module.exports = { proactivePrompt, isSkip, langHint, styleReminder,renamedNote, repeatedPhrases, staleTalk, RepeatGate, userGender, ChatSession, CommandCutter, ActionFilter, allowedKinds, ALL_KINDS, RECALL_KIND, stripActions, CLAUDE_MODEL, NVIDIA_DEFAULT_MODEL, listNvidiaModels, chatModels, claimsAction, complete };
+module.exports = { usePersonaCards, systemPrompt, hasCustomPersona: (s) => Boolean(customPersona(s)), VOICE_CUES, CUE_TAGS, voiceHint, proactivePrompt, isSkip, langHint, styleReminder,renamedNote, repeatedPhrases, staleTalk, RepeatGate, userGender, ChatSession, CommandCutter, ActionFilter, allowedKinds, ALL_KINDS, RECALL_KIND, stripActions, CLAUDE_MODEL, NVIDIA_DEFAULT_MODEL, listNvidiaModels, chatModels, claimsAction, complete };

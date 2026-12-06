@@ -389,7 +389,7 @@ async function stream(session, settings, system, messages, maxTokens, onDelta) {
 }
 
 // Короткий запрос без потока (память и другие служебные задачи).
-async function complete(settings, system, user) {
+async function complete(settings, system, user, opts = {}) {
   const model = checkModel(settings);
   if (!(await ensureRunning())) throw notRunningError();
   const res = await fetch(`${OLLAMA}/api/chat`, {
@@ -403,7 +403,7 @@ async function complete(settings, system, user) {
           { role: 'system', content: system },
           { role: 'user', content: user },
         ],
-        { stream: false, options: { temperature: 0.1, num_predict: 800 } }
+        { stream: false, options: { temperature: opts.temperature ?? 0.1, num_predict: opts.maxTokens || 800 } }
       )
     ),
   });

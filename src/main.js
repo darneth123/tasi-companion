@@ -4,7 +4,10 @@ const fs = require('fs');
 // Журнал ошибок подключаем первым, чтобы он ловил ошибки и при загрузке остальных модулей.
 require('./core/log').start(app);
 const settingsStore = require('./core/settings');
-const { ChatSession, listNvidiaModels, userGender, renamedNote } = require('./talk/chat');
+const { ChatSession, listNvidiaModels, userGender, renamedNote, usePersonaCards, hasCustomPersona, complete: chatComplete } = require('./talk/chat');
+const { createPersonaStyle } = require('./talk/personastyle');
+const { createTouch } = require('./core/touch');
+const bubble = require('./character/bubble');
 const stt = require('./voice/stt');
 const tts = require('./voice/tts');
 const { fixName, fixBrave, addressed, isMishearing } = require('./talk/namefix');
@@ -41,6 +44,13 @@ let win = null;
 let tray = null;
 let allHidden = false; // всё скрыто горячей клавишей или из трея: персонажа тоже не показываем
 const chat = new ChatSession();
+
+// Карточка манеры речи по характеру (src/talk/personastyle.js): чтобы разные характеры звучали как разные люди.
+// Делается один раз на характер, в фоне, моделью пользователя; лежит в userData/persona-style.json.
+let personaStyle = null;
+const styleOf = () =>
+  (personaStyle ||= createPersonaStyle({ file: path.join(app.getPath('userData'), 'persona-style.json'), complete: chatComplete }));
+usePersonaCards((s, custom) => styleOf().cardFor(s, custom));
 
 // Своя картинка пользователя (%APPDATA%\tasi\icon.png) важнее встроенной иконки.
 function customIcon() {
@@ -280,12 +290,18 @@ app.whenReady().then(() => {
   } catch {
     // в некоторых окружениях Linux трей недоступен — это не критично
   }
-  mascot.init({ showChat, hideAll, saveSettings, pickChibi, shouldShow: () => !allHidden, onClicked: () => focus.cancel('click') });
+  mascot.init({ showChat, hideAll, saveSettings, pickChibi, shouldShow: () => !allHidden, onClicked: () => focus.cancel('click'), onTouch });
   initFocus();
   desk.init(() => settingsStore.load());
   startLife();
   startMusic();
   applyCharacter(settingsStore.load());
+  // Карточку манеры речи делаем сразу, а не на первой реплике: иначе первая реплика звучит «по-общему».
+  // Локальную модель ради неё не будим — там карточка сделается при первом разговоре.
+  {
+    const s0 = settingsStore.load();
+    if (s0.provider !== 'local' && hasCustomPersona(s0) && settingsStore.publicView(s0).ready) styleOf().ensure(s0, true);
+  }
   globalShortcut.register('CommandOrControl+Shift+Space', toggleWindow);
   pc.initTimers(timerFired);
   pc.warm(); // PowerShell наготове: первое действие на компьютере без задержки на его запуск
@@ -442,9 +458,16 @@ ipcMain.handle('settings:save', (_e, next) => {
   if (!clean.nvidiaKey) delete clean.nvidiaKey;
   if (!clean.fishKey) delete clean.fishKey;
   if (!clean.discordToken) delete clean.discordToken;
-  const before = settingsStore.load().lang;
+  const old = settingsStore.load();
+  const before = old.lang;
   const s = settingsStore.save(clean);
   applyCharacter(s);
+  // Сменили характер — сразу готовим карточку манеры речи, чтобы следующий ответ был уже «новой» девушкой.
+  // Сменили модель или ключ — прошлая неудача не в счёт, пробуем снова.
+  const newBrain = ['provider', 'nvidiaModel', 'localModel', 'apiKey', 'nvidiaKey'].some((k) => k in clean && clean[k] !== old[k]);
+  if (newBrain) styleOf().retryNow();
+  const newPersona = ['persona', 'name', 'lang', 'swearing'].some((k) => k in clean && clean[k] !== old[k]);
+  if ((newPersona || newBrain) && settingsStore.publicView(s).ready) styleOf().ensure(s, hasCustomPersona(s));
   if (s.lang !== before) (stt.setLang(s.lang), stt.warmUp());
   return settingsStore.publicView(s);
 });
@@ -549,7 +572,11 @@ ipcMain.handle('chat:send', async (e, text) => {
         ? renameFromChat(sender, s, cmd.arg, String(text))
         : senses.COMMANDS[cmd.kind]
           ? runSense(sender, s, cmd, signal)
-          : runPc(sender, cmd, signal)
+          : runPc(sender, cmd, signal),
+    // Смех, вздох, интонация ((смешок)) — окну чата, в то же место речи (порядок с chat:delta сохраняется).
+    (tag) => {
+      if (!sender.isDestroyed()) sender.send('chat:cue', tag);
+    }
   );
   // Если пришлось сменить снятую с поддержки модель NVIDIA — запоминаем новую.
   if (res.modelChanged) {
@@ -560,6 +587,7 @@ ipcMain.handle('chat:send', async (e, text) => {
   const gender = userGender(chat.messages, s.userGender);
   if (gender && gender !== s.userGender) settingsStore.save({ userGender: gender });
   toJournal(s, String(text), res.aborted && res.text ? `${res.text} …` : res.text, heardAt);
+  if (res.text && !res.aborted) sayBubble(res.text);
   // В фоне обновляем память по этому обмену репликами.
   if (s.memoryEnabled && !res.aborted && res.text) {
     memorizeLater(s, String(text), res.text)
@@ -750,9 +778,22 @@ ipcMain.handle('local:remove', (_e, id) => local.remove(String(id)));
 
 // Компаньон заговаривает первым (по таймеру тишины в интерфейсе). Только если пользователь
 // сейчас за компьютером, окно не скрыто и режим это разрешает.
+// Окну чата уходит { text, speech }: speech — тот же текст с тегами голоса ((смешок) → [chuckling]).
 ipcMain.handle('chat:proactive', async (_e, streak, kind) => {
+  const text = await proactiveText(streak, kind);
+  if (!text) return null;
+  sayBubble(text, kind === 'touch'); // отклик на касание — облачком всегда, остальное — если чат закрыт
+  return { text, speech: chat.speechFor(text) };
+});
+
+async function proactiveText(streak, kind) {
   const s = settingsStore.load();
   const view = settingsStore.publicView(s);
+  if (kind === 'touch') {
+    clearTimeout(touchTimer); // окно чата спросило — дальше ждём саму модель, сколько бы она ни думала
+    if (!view.ready || s.mode === 'quiet') return touch.said(false), null;
+    return touchComment(s).then((t) => (toJournal(s, '', t), t));
+  }
   // Напоминание о перерыве — забота о здоровье, оно и в рабочем режиме и при выключенной инициативе.
   if (kind === 'break') {
     if (!view.ready || s.mode === 'quiet') return momentDone('break', false), null;
@@ -795,7 +836,69 @@ ipcMain.handle('chat:proactive', async (_e, streak, kind) => {
     console.warn('proactive:', err?.message || err);
     return null;
   }
-});
+}
+
+// ---- Прикосновения (src/core/touch.js) ----
+// Персонаж сообщает, что с ней делают мышкой; когда её отпустили, она коротко отзывается словами и голосом.
+const touch = createTouch();
+const TOUCH_WAIT_MS = 12000; // окно чата было занято и не спросило — не держим следующие касания
+let touchNote = '';
+let touchTimer = null;
+
+function onTouch(kind, extra) {
+  touch.event(kind, extra);
+  if (life && settingsStore.load().innerLife !== false) life.touched(kind, extra);
+}
+
+setInterval(() => {
+  if (!touch.pending() || touch.isAsked() || allHidden || !win || win.webContents.isDestroyed()) return;
+  const r = touch.due(mascot.bodyState());
+  if (!r) return;
+  const s = settingsStore.load();
+  if (s.touchTalk === false || !settingsStore.publicView(s).ready || s.mode === 'quiet') return touch.said(false);
+  touchNote = r.text;
+  require('./core/log').write('INFO', `касание: ${r.sort}`);
+  win.webContents.send('watch:moment', 'touch');
+  clearTimeout(touchTimer);
+  touchTimer = setTimeout(() => touch.isAsked() && touch.said(false), TOUCH_WAIT_MS);
+}, 250);
+
+async function touchComment(s) {
+  let text = null;
+  try {
+    s.body = mascot.bodyNote();
+    withMemory(s);
+    if (life && s.innerLife !== false) s.life = life.promptLine();
+    s.seen = touchNote;
+    text = await chat.proactive(s, 0, bodyAction, 'touch');
+    if (text && life) life.did('talk');
+    return text;
+  } catch (err) {
+    console.warn('touch:', err?.message || err);
+    return null;
+  } finally {
+    clearTimeout(touchTimer);
+    // Не сказала (как раз шёл другой ответ или модель не ответила) — паузу не держим, следующее касание не пропадёт.
+    touch.said(Boolean(text));
+  }
+}
+
+// ---- Облачко с репликой над её головой (src/character/bubble.js) ----
+// Когда чат закрыт, её слова иначе нигде не видны. force — показать и при открытом чате (отклик на касание).
+function bubbleAnchor() {
+  const b = mascot.windowBounds();
+  if (!b) return null;
+  if (mascot.dockedAt()) return { x: b.x + b.width / 2, y: b.y };
+  const st = mascot.bodyState();
+  const hx = Number.isFinite(st.headX) && st.headX > 0 ? st.headX : b.width / 2;
+  const hy = Number.isFinite(st.headY) ? Math.max(0, st.headY) : b.height * 0.1;
+  return { x: b.x + hx, y: b.y + hy };
+}
+function sayBubble(text, force = false) {
+  if (!text || allHidden || settingsStore.load().characterBubble === false) return;
+  if (!force && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) return;
+  bubble.show(text, bubbleAnchor);
+}
 
 // ---- Смотреть вместе (src/senses/together.js) ----
 // Раз в секунду: смотрит ли человек видео и пора ли ей отозваться. Фильм смотрят, не трогая мышь,
@@ -1270,12 +1373,12 @@ const phraseLang = (text, s) => (s.lang === 'uk' || /[іїєґ]/i.test(text) ? '
 
 ipcMain.handle('tts:speak', async (_e, text, voiceId, rate, reqId) => {
   const s = settingsStore.load();
-  const { fishKey, fishVoice } = s;
+  const { fishKey, fishVoice, fishModel } = s;
   const lang = phraseLang(String(text), s);
   const controller = new AbortController();
   if (reqId != null) ttsStreams.set(reqId, controller);
   try {
-    return await tts.synthesize(String(text).slice(0, 2000), String(voiceId), rate, { fishKey, fishVoice, lang, signal: controller.signal });
+    return await tts.synthesize(String(text).slice(0, 2000), String(voiceId), rate, { fishKey, fishVoice, fishModel, lang, signal: controller.signal });
   } catch (err) {
     if (controller.signal.aborted) return { cancelled: true }; // отменили, пока фраза ждала очереди
     throw err;
@@ -1291,12 +1394,12 @@ ipcMain.on('tts:stream', async (e, reqId, text, voiceId, rate) => {
   ttsStreams.set(reqId, controller);
   try {
     const s = settingsStore.load();
-    const { fishKey, fishVoice } = s;
+    const { fishKey, fishVoice, fishModel } = s;
     const res = await tts.stream(
       String(text).slice(0, 2000),
       String(voiceId),
       rate,
-      { fishKey, fishVoice, lang: phraseLang(String(text), s) },
+      { fishKey, fishVoice, fishModel, lang: phraseLang(String(text), s) },
       (samples, sampleRate) => send({ samples, sampleRate }),
       controller.signal
     );
